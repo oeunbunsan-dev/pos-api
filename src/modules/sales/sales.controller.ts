@@ -1,0 +1,167 @@
+import { Elysia } from 'elysia';
+import { authPlugin, requireDynamicPermission } from '@/common/plugins/auth.plugin';
+import { errorResponses, jsonResponse } from '@/common/utils/openapi';
+import { auditLogsService, buildAuditContext } from '@/modules/audit-logs/audit-logs.service';
+import { createSaleSchema, listSalesQuerySchema, saleIdParamSchema } from './sales.schema';
+import { salesService } from './sales.service';
+
+const sampleReceipt = {
+  id: '550e8400-e29b-41d4-a716-446655440040',
+  invoiceNo: 'INV-2026-0007',
+  customerId: null,
+  customerName: 'Walk-in Customer',
+  employeeId: '550e8400-e29b-41d4-a716-446655440000',
+  employeeName: 'System Admin',
+  paymentMethod: 'cash',
+  subtotal: 44.0,
+  discountPercent: 0,
+  discountAmount: 0,
+  total: 44.0,
+  khrRate: 4100,
+  totalKhr: 180400,
+  paid: 50.0,
+  change: 6.0,
+  status: 'completed',
+  createdAt: '2026-12-04T09:30:00.000Z',
+  lines: [
+    {
+      id: '550e8400-e29b-41d4-a716-446655440041',
+      saleId: '550e8400-e29b-41d4-a716-446655440040',
+      itemId: '550e8400-e29b-41d4-a716-446655440010',
+      itemName: 'សេរ៉ូមវីតាមីន C (Vitamin C Serum 30ml)',
+      unitPrice: 22.0,
+      unitCost: 12.5,
+      quantity: 2,
+      lineTotal: 44.0,
+      lineProfit: 19.0,
+    },
+  ],
+};
+
+export const salesController = new Elysia({
+  prefix: '/sales',
+  tags: ['Sales'],
+})
+  .use(authPlugin)
+  .post(
+    '/',
+    async ({ body, currentUser, request, set }) => {
+      const cashier = await requireDynamicPermission(currentUser, 'sales', 'create');
+      const receipt = await salesService.create({
+        ...body,
+        employeeId: cashier.sub,
+      });
+      await auditLogsService.record({
+        ...buildAuditContext(request, cashier),
+        action: 'sale.create',
+        entityType: 'sale',
+        entityId: receipt.id,
+        summary: `Completed sale ${receipt.invoiceNo} ($${receipt.total.toFixed(2)}, ${receipt.paymentMethod})`,
+        after: {
+          invoiceNo: receipt.invoiceNo,
+          total: receipt.total,
+          discountPercent: receipt.discountPercent,
+          discountAmount: receipt.discountAmount,
+          paymentMethod: receipt.paymentMethod,
+          lineCount: receipt.lines?.length ?? 0,
+        },
+      });
+      set.status = 201;
+      return { message: 'Sale completed', data: receipt };
+    },
+    {
+      body: createSaleSchema,
+      detail: {
+        summary: 'Create a POS sale with atomic stock deduction and receipt',
+        description:
+          'Runs inside a database transaction: validates items & stock (when `quantity !== null`), computes totals, KHR conversion, change, and line profit, decrements stock, and generates a sequential `invoiceNo`.',
+        responses: {
+          201: jsonResponse('Sale completed', {
+            message: 'Sale completed',
+            data: sampleReceipt,
+          }),
+          400: errorResponses[400],
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
+        },
+      },
+    },
+  )
+  .get(
+    '/',
+    async ({ query, currentUser }) => {
+      await requireDynamicPermission(currentUser, 'sales', 'view');
+      const { items, meta } = await salesService.list(query);
+      return { data: items, meta };
+    },
+    {
+      query: listSalesQuerySchema,
+      detail: {
+        summary: 'List sales with filters and pagination',
+        responses: {
+          200: jsonResponse('Paginated sales list', {
+            data: [sampleReceipt],
+            meta: { total: 6, page: 1, limit: 20, totalPages: 1 },
+          }),
+          401: errorResponses[401],
+          403: errorResponses[403],
+        },
+      },
+    },
+  )
+  .get(
+    '/:id',
+    async ({ params, currentUser }) => {
+      await requireDynamicPermission(currentUser, 'sales', 'view');
+      const receipt = await salesService.getById(params.id);
+      return { data: receipt };
+    },
+    {
+      params: saleIdParamSchema,
+      detail: {
+        summary: 'Get full receipt details by sale ID',
+        responses: {
+          200: jsonResponse('Sale receipt', { data: sampleReceipt }),
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
+        },
+      },
+    },
+  )
+  .post(
+    '/:id/refund',
+    async ({ params, currentUser, request }) => {
+      const actor = await requireDynamicPermission(currentUser, 'sales', 'edit');
+      const receipt = await salesService.refund(params.id);
+      await auditLogsService.record({
+        ...buildAuditContext(request, actor),
+        action: 'sale.refund',
+        entityType: 'sale',
+        entityId: receipt.id,
+        summary: `Refunded sale ${receipt.invoiceNo} ($${receipt.total.toFixed(2)})`,
+        before: { status: 'completed', total: receipt.total },
+        after: { status: receipt.status, total: receipt.total },
+      });
+      return { message: 'Sale refunded and stock restored', data: receipt };
+    },
+    {
+      params: saleIdParamSchema,
+      detail: {
+        summary: 'Refund a completed sale and restore item stock',
+        description:
+          'Marks the sale as `refunded` and restores tracked item stock inside a database transaction.',
+        responses: {
+          200: jsonResponse('Sale refunded', {
+            message: 'Sale refunded and stock restored',
+            data: { ...sampleReceipt, status: 'refunded' },
+          }),
+          400: errorResponses[400],
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
+        },
+      },
+    },
+  );
