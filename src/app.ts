@@ -27,7 +27,7 @@ import {
   uploadsStaticController,
 } from '@/modules/uploads/uploads.controller';
 
-// Resolve CORS origin
+// Resolve CORS origin test
 function resolveCorsOrigin() {
   if (env.CORS_ORIGIN === '*') {
     return true;
