@@ -31,12 +31,10 @@ export const registerBodySchema = t.Object({
     t.Union(
       [
         t.Literal('admin'),
-        t.Literal('manager'),
         t.Literal('cashier'),
-        t.Literal('inventory'),
       ],
       {
-        description: 'Staff role (defaults to cashier; elevated roles require admin)',
+        description: 'Staff role (defaults to cashier/Seller; Developer/admin requires admin)',
         examples: ['cashier'],
       },
     ),
@@ -82,3 +80,15 @@ export const logoutBodySchema = t.Optional(
     ),
   }),
 );
+
+export const updateMeBodySchema = t.Object({
+  name: t.Optional(t.String({ minLength: 1, maxLength: 150 })),
+  username: t.Optional(t.String({ minLength: 2, maxLength: 80 })),
+  email: t.Optional(t.Nullable(t.String({ format: 'email', maxLength: 255 }))),
+  phoneNumber: t.Optional(t.Nullable(t.String({ maxLength: 32 }))),
+  location: t.Optional(t.String({ minLength: 1, maxLength: 120 })),
+  avatarUrl: t.Optional(t.Nullable(t.String({ maxLength: 1000 }))),
+  brandName: t.Optional(t.Nullable(t.String({ maxLength: 150 }))),
+  brandSubtitle: t.Optional(t.Nullable(t.String({ maxLength: 150 }))),
+  brandLogoUrl: t.Optional(t.Nullable(t.String({ maxLength: 1000 }))),
+});

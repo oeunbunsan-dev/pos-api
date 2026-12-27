@@ -2,9 +2,7 @@ import { t } from 'elysia';
 
 export const employeeRoleSchema = t.Union([
   t.Literal('admin'),
-  t.Literal('manager'),
   t.Literal('cashier'),
-  t.Literal('inventory'),
 ]);
 
 export const permissionModuleSchema = t.Union([
@@ -35,4 +33,29 @@ export const rolePermissionItemSchema = t.Object({
 
 export const updateRolePermissionsBodySchema = t.Object({
   permissions: t.Array(rolePermissionItemSchema, { minItems: 1 }),
+});
+
+export const sellerMenuItemIdSchema = t.Union([
+  t.Literal('dashboard'),
+  t.Literal('sales'),
+  t.Literal('customers'),
+  t.Literal('items'),
+  t.Literal('units'),
+  t.Literal('suppliers'),
+  t.Literal('receiving'),
+  t.Literal('reports'),
+  t.Literal('employees'),
+  t.Literal('auditLogs'),
+]);
+
+export const sellerMenuItemConfigSchema = t.Object({
+  id: sellerMenuItemIdSchema,
+  visible: t.Boolean(),
+  order: t.Integer({ minimum: 0 }),
+  isDefault: t.Optional(t.Boolean()),
+});
+
+export const updateSellerMenuBodySchema = t.Object({
+  items: t.Array(sellerMenuItemConfigSchema, { minItems: 1 }),
+  defaultItemId: t.Optional(sellerMenuItemIdSchema),
 });

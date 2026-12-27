@@ -1,8 +1,9 @@
 import { eq, sql } from 'drizzle-orm';
 import { BadRequestError } from '@/common/errors/app-error';
-import { db } from '@/db';
+import { db, queryClient } from '@/db';
 import {
   DEFAULT_ROLE_PERMISSION_MATRIX,
+  DEFAULT_SELLER_MENU_CONFIG,
   type EmployeeRole,
   employeeRoleEnum,
   employees,
@@ -12,9 +13,15 @@ import {
   type PermissionModule,
   type RolePermissionMatrix,
   rolePermissions,
+  SELLER_MENU_ITEM_IDS,
+  type SellerMenuItemConfig,
+  type SellerMenuItemId,
+  storeSettings,
 } from '@/db/schema';
 
 export const ALL_ROLES: readonly EmployeeRole[] = employeeRoleEnum.enumValues;
+// Only expose Developer ('admin') and Seller ('cashier') in role management
+export const ACTIVE_ROLES: readonly EmployeeRole[] = ['admin', 'cashier'];
 
 export interface RolePermissionItem {
   module: PermissionModule;
@@ -36,6 +43,76 @@ let matrixCache: {
   data: Record<EmployeeRole, RolePermissionMatrix>;
   expiresAt: number;
 } | null = null;
+let sellerMenuColumnEnsured = false;
+
+async function ensureSellerMenuColumn() {
+  if (sellerMenuColumnEnsured) return;
+  try {
+    await queryClient.unsafe(
+      'ALTER TABLE "store_settings" ADD COLUMN IF NOT EXISTS "seller_menu_config" jsonb;',
+    );
+    sellerMenuColumnEnsured = true;
+  } catch {
+    // Ignore in environments where schema is managed externally
+  }
+}
+
+function normalizeSellerMenuConfig(
+  raw: SellerMenuItemConfig[] | null | undefined,
+  explicitDefaultId?: SellerMenuItemId,
+): { items: SellerMenuItemConfig[]; defaultItemId: SellerMenuItemId } {
+  const allowed = new Set<string>(SELLER_MENU_ITEM_IDS);
+  const seen = new Set<SellerMenuItemId>();
+  const normalized: SellerMenuItemConfig[] = [];
+
+  if (Array.isArray(raw)) {
+    const sorted = [...raw].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    for (const item of sorted) {
+      if (item && allowed.has(item.id) && !seen.has(item.id)) {
+        seen.add(item.id);
+        normalized.push({
+          id: item.id,
+          visible: Boolean(item.visible),
+          order: normalized.length,
+          isDefault: Boolean(item.isDefault),
+        });
+      }
+    }
+  }
+
+  for (const fallback of DEFAULT_SELLER_MENU_CONFIG) {
+    if (!seen.has(fallback.id)) {
+      seen.add(fallback.id);
+      normalized.push({
+        id: fallback.id,
+        visible: fallback.visible,
+        order: normalized.length,
+        isDefault: Boolean(fallback.isDefault),
+      });
+    }
+  }
+
+  let resolvedDefaultId: SellerMenuItemId | undefined = explicitDefaultId;
+  if (resolvedDefaultId && !normalized.some((i) => i.id === resolvedDefaultId && i.visible)) {
+    resolvedDefaultId = undefined;
+  }
+  if (!resolvedDefaultId) {
+    resolvedDefaultId = normalized.find((i) => i.isDefault && i.visible)?.id;
+  }
+  if (!resolvedDefaultId) {
+    resolvedDefaultId = normalized.find((i) => i.visible)?.id ?? 'dashboard';
+  }
+
+  const finalItems = normalized.map((item) => ({
+    ...item,
+    isDefault: item.id === resolvedDefaultId,
+  }));
+
+  return {
+    items: finalItems,
+    defaultItemId: resolvedDefaultId,
+  };
+}
 
 function cloneDefaultMatrix(): Record<EmployeeRole, RolePermissionMatrix> {
   const result = {} as Record<EmployeeRole, RolePermissionMatrix>;
@@ -148,7 +225,7 @@ export const rolesService = {
       countMap.set(row.role, Number(row.count));
     }
 
-    const roles: RoleSummary[] = ALL_ROLES.map((role) => ({
+    const roles: RoleSummary[] = ACTIVE_ROLES.map((role) => ({
       role,
       userCount: countMap.get(role) ?? 0,
       isSystemAdmin: role === 'admin',
@@ -240,6 +317,68 @@ export const rolesService = {
       role,
       before,
       after: matrixToItems(updatedMatrix),
+    };
+  },
+
+  async getSellerMenuConfig(): Promise<{
+    items: SellerMenuItemConfig[];
+    defaultItemId: SellerMenuItemId;
+  }> {
+    await ensureSellerMenuColumn();
+    try {
+      const [row] = await db
+        .select({ sellerMenuConfig: storeSettings.sellerMenuConfig })
+        .from(storeSettings)
+        .where(eq(storeSettings.id, 'default'))
+        .limit(1);
+      return normalizeSellerMenuConfig(row?.sellerMenuConfig);
+    } catch {
+      return normalizeSellerMenuConfig(null);
+    }
+  },
+
+  async updateSellerMenuConfig(
+    inputItems: SellerMenuItemConfig[],
+    defaultItemId?: SellerMenuItemId,
+  ): Promise<{
+    before: SellerMenuItemConfig[];
+    after: SellerMenuItemConfig[];
+    defaultItemId: SellerMenuItemId;
+  }> {
+    await ensureSellerMenuColumn();
+    const current = await this.getSellerMenuConfig();
+    const normalized = normalizeSellerMenuConfig(inputItems, defaultItemId);
+    const now = new Date();
+
+    const [existing] = await db
+      .select({ id: storeSettings.id })
+      .from(storeSettings)
+      .where(eq(storeSettings.id, 'default'))
+      .limit(1);
+
+    if (existing) {
+      await db
+        .update(storeSettings)
+        .set({ sellerMenuConfig: normalized.items, updatedAt: now })
+        .where(eq(storeSettings.id, 'default'));
+    } else {
+      await db
+        .insert(storeSettings)
+        .values({
+          id: 'default',
+          sellerMenuConfig: normalized.items,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: storeSettings.id,
+          set: { sellerMenuConfig: normalized.items, updatedAt: now },
+        });
+    }
+
+    return {
+      before: current.items,
+      after: normalized.items,
+      defaultItemId: normalized.defaultItemId,
     };
   },
 };

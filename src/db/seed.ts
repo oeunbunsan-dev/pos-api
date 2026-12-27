@@ -63,13 +63,13 @@ export async function seed() {
     .values(rolePermissionSeeds)
     .onConflictDoNothing({ target: [rolePermissions.role, rolePermissions.module] });
 
-  // 2. Employees (Auth + RBAC)
+  // 2. Employees (Auth + RBAC — Developer & Seller only)
   await db
     .insert(employees)
     .values([
       {
         id: '00000000-0000-4000-8000-000000000001',
-        name: 'System Admin',
+        name: 'System Developer',
         username: 'admin',
         email: 'admin@pos.local',
         phoneNumber: '012 888 001',
@@ -78,18 +78,6 @@ export async function seed() {
         location: 'Phnom Penh',
         active: true,
         permissions: DEFAULT_ROLE_PERMISSIONS.admin,
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000002',
-        name: 'សុខ ដារ៉ា (Sok Dara)',
-        username: 'sokdara',
-        email: 'manager@pos.local',
-        phoneNumber: '012 888 002',
-        passwordHash: staffPasswordHash,
-        role: 'manager',
-        location: 'Phnom Penh',
-        active: true,
-        permissions: DEFAULT_ROLE_PERMISSIONS.manager,
       },
       {
         id: '00000000-0000-4000-8000-000000000003',
@@ -102,18 +90,6 @@ export async function seed() {
         location: 'Siem Reap',
         active: true,
         permissions: DEFAULT_ROLE_PERMISSIONS.cashier,
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000004',
-        name: 'លី វិសាល (Ly Visal)',
-        username: 'visal',
-        email: 'inventory@pos.local',
-        phoneNumber: '096 555 004',
-        passwordHash: staffPasswordHash,
-        role: 'inventory',
-        location: 'Battambang',
-        active: true,
-        permissions: DEFAULT_ROLE_PERMISSIONS.inventory,
       },
     ])
     .onConflictDoNothing({ target: employees.username });

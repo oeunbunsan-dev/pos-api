@@ -2,7 +2,11 @@ import { Elysia } from 'elysia';
 import { authPlugin, requireAuth, requireRole } from '@/common/plugins/auth.plugin';
 import { errorResponses, jsonResponse } from '@/common/utils/openapi';
 import { auditLogsService, buildAuditContext } from '@/modules/audit-logs/audit-logs.service';
-import { roleParamsSchema, updateRolePermissionsBodySchema } from './roles.schema';
+import {
+  roleParamsSchema,
+  updateRolePermissionsBodySchema,
+  updateSellerMenuBodySchema,
+} from './roles.schema';
 import { rolesService } from './roles.service';
 
 export const rolesController = new Elysia({
@@ -31,7 +35,7 @@ export const rolesController = new Elysia({
         responses: {
           200: jsonResponse('Current user role permissions', {
             data: {
-              role: 'manager',
+              role: 'cashier',
               isSystemAdmin: false,
               permissions: {
                 dashboard: { canCreate: false, canView: true, canEdit: false, canDelete: false },
@@ -98,7 +102,7 @@ export const rolesController = new Elysia({
         responses: {
           200: jsonResponse('Role permission matrix', {
             data: {
-              role: 'manager',
+              role: 'cashier',
               isSystemAdmin: false,
               permissions: [
                 {
@@ -153,12 +157,83 @@ export const rolesController = new Elysia({
           200: jsonResponse('Role permissions updated', {
             message: 'Role permissions updated successfully',
             data: {
-              role: 'manager',
+              role: 'cashier',
               isSystemAdmin: false,
               permissions: [],
             },
           }),
           400: errorResponses[400],
+          401: errorResponses[401],
+          403: errorResponses[403],
+        },
+      },
+    },
+  )
+  .get(
+    '/seller-menu',
+    async ({ currentUser }) => {
+      requireAuth(currentUser);
+      const data = await rolesService.getSellerMenuConfig();
+      return { data };
+    },
+    {
+      detail: {
+        summary: 'Get configured sidebar menu visibility and order for Seller role',
+        responses: {
+          200: jsonResponse('Seller menu configuration', {
+            data: {
+              items: [
+                { id: 'dashboard', visible: true, order: 0 },
+                { id: 'sales', visible: true, order: 1 },
+              ],
+            },
+          }),
+          401: errorResponses[401],
+        },
+      },
+    },
+  )
+  .put(
+    '/seller-menu',
+    async ({ body, currentUser, request }) => {
+      const actor = requireRole(currentUser, ['admin']);
+      const result = await rolesService.updateSellerMenuConfig(
+        body.items,
+        body.defaultItemId,
+      );
+
+      await auditLogsService.record({
+        ...buildAuditContext(request, actor),
+        action: 'roles.seller_menu_updated',
+        entityType: 'role',
+        entityId: 'cashier',
+        summary: `Updated Seller sidebar menu (active route: ${result.defaultItemId})`,
+        before: { items: result.before },
+        after: { items: result.after, defaultItemId: result.defaultItemId },
+      });
+
+      return {
+        message: 'Seller menu configuration updated successfully',
+        data: {
+          items: result.after,
+          defaultItemId: result.defaultItemId,
+        },
+      };
+    },
+    {
+      body: updateSellerMenuBodySchema,
+      detail: {
+        summary: 'Assign and rearrange sidebar menu items for Seller role (Developer only)',
+        responses: {
+          200: jsonResponse('Seller menu configuration updated', {
+            message: 'Seller menu configuration updated successfully',
+            data: {
+              items: [
+                { id: 'sales', visible: true, order: 0 },
+                { id: 'dashboard', visible: true, order: 1 },
+              ],
+            },
+          }),
           401: errorResponses[401],
           403: errorResponses[403],
         },

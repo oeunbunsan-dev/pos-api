@@ -9,6 +9,7 @@ import {
   type EmployeeRole,
   employees,
 } from '@/db/schema';
+import { ensureEmployeeBrandColumns } from '@/modules/auth/auth.service';
 
 export function formatEmployee(e: Employee) {
   return {
@@ -21,6 +22,9 @@ export function formatEmployee(e: Employee) {
     role: e.role,
     location: e.location,
     avatarUrl: e.avatarUrl ?? null,
+    brandName: e.brandName ?? null,
+    brandSubtitle: e.brandSubtitle ?? null,
+    brandLogoUrl: e.brandLogoUrl ?? null,
     active: e.active,
     permissions: e.permissions ?? [],
     createdAt: e.createdAt,
@@ -30,6 +34,7 @@ export function formatEmployee(e: Employee) {
 
 export const employeesService = {
   async list(filters: { page?: number; limit?: number; search?: string; role?: EmployeeRole }) {
+    await ensureEmployeeBrandColumns();
     const { page, limit, offset } = parsePagination(filters.page ?? 1, filters.limit ?? 8);
 
     const conditions = [];
@@ -131,6 +136,9 @@ export const employeesService = {
         role: input.role,
         location: input.location?.trim() || 'Phnom Penh',
         avatarUrl: input.avatarUrl?.trim() || null,
+        brandName: (input as { brandName?: string | null }).brandName?.trim() || null,
+        brandSubtitle: (input as { brandSubtitle?: string | null }).brandSubtitle?.trim() || null,
+        brandLogoUrl: (input as { brandLogoUrl?: string | null }).brandLogoUrl?.trim() || null,
         active: input.active ?? true,
         permissions: input.permissions ?? DEFAULT_ROLE_PERMISSIONS[input.role],
       })
@@ -150,10 +158,14 @@ export const employeesService = {
       role?: EmployeeRole;
       location?: string;
       avatarUrl?: string | null;
+      brandName?: string | null;
+      brandSubtitle?: string | null;
+      brandLogoUrl?: string | null;
       active?: boolean;
       permissions?: EmployeePermission[];
     },
   ) {
+    await ensureEmployeeBrandColumns();
     const updates: Partial<typeof employees.$inferInsert> = {
       updatedAt: new Date(),
     };
@@ -191,6 +203,9 @@ export const employeesService = {
     if (input.role !== undefined) updates.role = input.role;
     if (input.location !== undefined) updates.location = input.location.trim();
     if (input.avatarUrl !== undefined) updates.avatarUrl = input.avatarUrl?.trim() || null;
+    if (input.brandName !== undefined) updates.brandName = input.brandName?.trim() || null;
+    if (input.brandSubtitle !== undefined) updates.brandSubtitle = input.brandSubtitle?.trim() || null;
+    if (input.brandLogoUrl !== undefined) updates.brandLogoUrl = input.brandLogoUrl?.trim() || null;
     if (input.active !== undefined) updates.active = input.active;
     if (input.permissions !== undefined) updates.permissions = input.permissions;
 

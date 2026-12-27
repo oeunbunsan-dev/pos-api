@@ -23,6 +23,9 @@ import {
   storeSettings,
 } from '@/db/schema';
 
+// Temporarily deactivate stock checks/deductions on sales; set to true to re-enable
+const SALES_STOCK_ENABLED = false;
+
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
@@ -231,12 +234,14 @@ export const salesService = {
         };
       });
 
-      for (const [itemId, totalBaseQty] of baseQtyByItemId.entries()) {
-        const item = itemMap.get(itemId)!;
-        if (item.quantity !== null && item.quantity < totalBaseQty) {
-          throw new BadRequestError(
-            `Insufficient stock for "${item.name}". Available: ${item.quantity} ${item.baseUnit}, requested: ${totalBaseQty} ${item.baseUnit}`,
-          );
+      if (SALES_STOCK_ENABLED) {
+        for (const [itemId, totalBaseQty] of baseQtyByItemId.entries()) {
+          const item = itemMap.get(itemId)!;
+          if (item.quantity !== null && item.quantity < totalBaseQty) {
+            throw new BadRequestError(
+              `Insufficient stock for "${item.name}". Available: ${item.quantity} ${item.baseUnit}, requested: ${totalBaseQty} ${item.baseUnit}`,
+            );
+          }
         }
       }
 
@@ -259,34 +264,36 @@ export const salesService = {
       const invoiceNo = await generateNextInvoiceNo(tx);
 
       // Decrement stock in base units for tracked items (where quantity !== null)
-      for (const [itemId, totalBaseQty] of baseQtyByItemId.entries()) {
-        const item = itemMap.get(itemId)!;
-        if (item.quantity !== null) {
-          const nextQuantity = item.quantity - totalBaseQty;
-          await tx
-            .update(items)
-            .set({
-              quantity: nextQuantity,
-              updatedAt: new Date(),
-            })
-            .where(eq(items.id, itemId));
+      if (SALES_STOCK_ENABLED) {
+        for (const [itemId, totalBaseQty] of baseQtyByItemId.entries()) {
+          const item = itemMap.get(itemId)!;
+          if (item.quantity !== null) {
+            const nextQuantity = item.quantity - totalBaseQty;
+            await tx
+              .update(items)
+              .set({
+                quantity: nextQuantity,
+                updatedAt: new Date(),
+              })
+              .where(eq(items.id, itemId));
 
-          const transition = getStockAlertTransition({
-            previousQuantity: item.quantity,
-            newQuantity: nextQuantity,
-            lowStockThreshold: item.lowStockThreshold,
-          });
-          if (transition) {
-            stockAlerts.push({
-              name: item.name,
-              upc: item.upc ?? null,
-              categoryFullPath: item.categoryFullPath,
+            const transition = getStockAlertTransition({
               previousQuantity: item.quantity,
               newQuantity: nextQuantity,
               lowStockThreshold: item.lowStockThreshold,
-              baseUnit: item.baseUnit,
-              status: transition,
             });
+            if (transition) {
+              stockAlerts.push({
+                name: item.name,
+                upc: item.upc ?? null,
+                categoryFullPath: item.categoryFullPath,
+                previousQuantity: item.quantity,
+                newQuantity: nextQuantity,
+                lowStockThreshold: item.lowStockThreshold,
+                baseUnit: item.baseUnit,
+                status: transition,
+              });
+            }
           }
         }
       }
@@ -518,21 +525,23 @@ export const salesService = {
       const lines = await tx.select().from(saleLines).where(eq(saleLines.saleId, id));
 
       // Restore stock for each tracked item
-      for (const line of lines) {
-        if (!line.itemId) continue;
-        const [item] = await tx
-          .select()
-          .from(items)
-          .where(eq(items.id, line.itemId))
-          .limit(1);
-        if (item && item.quantity !== null) {
-          await tx
-            .update(items)
-            .set({
-              quantity: item.quantity + line.baseQuantity,
-              updatedAt: new Date(),
-            })
-            .where(eq(items.id, item.id));
+      if (SALES_STOCK_ENABLED) {
+        for (const line of lines) {
+          if (!line.itemId) continue;
+          const [item] = await tx
+            .select()
+            .from(items)
+            .where(eq(items.id, line.itemId))
+            .limit(1);
+          if (item && item.quantity !== null) {
+            await tx
+              .update(items)
+              .set({
+                quantity: item.quantity + line.baseQuantity,
+                updatedAt: new Date(),
+              })
+              .where(eq(items.id, item.id));
+          }
         }
       }
 

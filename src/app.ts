@@ -6,6 +6,7 @@ import { loggerPlugin } from '@/common/plugins/logger.plugin';
 import { env } from '@/config/env';
 import { auditLogsController } from '@/modules/audit-logs/audit-logs.controller';
 import { authController } from '@/modules/auth/auth.controller';
+import { backupController } from '@/modules/backup/backup.controller';
 import { categoriesController } from '@/modules/categories/categories.controller';
 import { customersController } from '@/modules/customers/customers.controller';
 import { dashboardController } from '@/modules/dashboard/dashboard.controller';
@@ -98,6 +99,7 @@ export function createApp() {
             { name: 'Settings', description: 'Store profile, Khmer/English locale & fonts, and KHR rate' },
             { name: 'Uploads', description: 'Image uploads for items, avatars, and profiles' },
             { name: 'Audit Logs', description: 'Admin-only immutable POS activity and accountability trail' },
+            { name: 'Backup', description: 'Developer-only full JSON database backup and restore' },
             { name: 'Health', description: 'Service and database health checks' },
           ],
           components: {
@@ -176,6 +178,7 @@ export function createApp() {
         .use(settingsController)
         .use(uploadsController)
         .use(auditLogsController)
+        .use(backupController)
         // Legacy routes preserved for backward compatibility
         .use(productsController)
         .use(inventoryController)

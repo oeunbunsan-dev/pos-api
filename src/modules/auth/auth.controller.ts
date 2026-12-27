@@ -9,6 +9,7 @@ import {
   logoutBodySchema,
   refreshBodySchema,
   registerBodySchema,
+  updateMeBodySchema,
 } from './auth.schema';
 import { type AuthEmployeeProfile, authService } from './auth.service';
 
@@ -250,6 +251,9 @@ export const authController = new Elysia({
         role: employee.role,
         location: employee.location,
         avatarUrl: employee.avatarUrl,
+        brandName: employee.brandName,
+        brandSubtitle: employee.brandSubtitle,
+        brandLogoUrl: employee.brandLogoUrl,
         active: employee.active,
         permissions: employee.permissions,
         rolePermissions,
@@ -268,6 +272,9 @@ export const authController = new Elysia({
             phoneNumber: '012 888 001',
             role: 'admin',
             location: 'Phnom Penh',
+            brandName: 'POS System',
+            brandSubtitle: 'SMALL Operation',
+            brandLogoUrl: null,
             active: true,
             permissions: [
               'sales',
@@ -280,6 +287,46 @@ export const authController = new Elysia({
             ],
           }),
           401: errorResponses[401],
+        },
+      },
+    },
+  )
+  .patch(
+    '/me',
+    async ({ body, currentUser, request }) => {
+      const auth = requireAuth(currentUser);
+      const updated = await authService.updateMe(auth.sub, body);
+
+      await auditLogsService.record({
+        ...buildAuditContext(request, auth),
+        action: 'auth.profile_updated',
+        entityType: 'employee',
+        entityId: updated.id,
+        summary: `${updated.name} updated their profile/branding`,
+        after: {
+          name: updated.name,
+          brandName: updated.brandName,
+          brandSubtitle: updated.brandSubtitle,
+          brandLogoUrl: updated.brandLogoUrl,
+        },
+      });
+
+      return updated;
+    },
+    {
+      body: updateMeBodySchema,
+      detail: {
+        summary: 'Update current authenticated employee profile & custom sidebar branding',
+        responses: {
+          200: jsonResponse('Updated employee profile', {
+            id: '550e8400-e29b-41d4-a716-446655440000',
+            name: 'Ek Ran',
+            brandName: 'Ek Ran Shop',
+            brandSubtitle: 'Phnom Penh Branch',
+            brandLogoUrl: '/uploads/logo.png',
+          }),
+          401: errorResponses[401],
+          409: errorResponses[409],
         },
       },
     },

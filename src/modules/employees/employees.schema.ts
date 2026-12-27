@@ -1,8 +1,8 @@
 import { t } from 'elysia';
 
 export const employeeRoleSchema = t.Union(
-  [t.Literal('admin'), t.Literal('manager'), t.Literal('cashier'), t.Literal('inventory')],
-  { description: 'Employee role', examples: ['cashier'] },
+  [t.Literal('admin'), t.Literal('cashier')],
+  { description: 'Employee role (Developer = admin, Seller = cashier)', examples: ['cashier'] },
 );
 
 export const employeePermissionSchema = t.Union([
@@ -54,6 +54,15 @@ export const createEmployeeSchema = t.Object({
   avatarUrl: t.Optional(
     t.Nullable(t.String({ maxLength: 1000, description: 'Optional profile avatar image URL' })),
   ),
+  brandName: t.Optional(
+    t.Nullable(t.String({ maxLength: 150, description: 'Custom sidebar store/brand name' })),
+  ),
+  brandSubtitle: t.Optional(
+    t.Nullable(t.String({ maxLength: 150, description: 'Custom sidebar store/brand subtitle' })),
+  ),
+  brandLogoUrl: t.Optional(
+    t.Nullable(t.String({ maxLength: 1000, description: 'Custom sidebar store/brand logo URL' })),
+  ),
   active: t.Optional(t.Boolean({ description: 'Whether the account can sign in', examples: [true] })),
   permissions: t.Optional(
     t.Array(employeePermissionSchema, {
@@ -72,6 +81,9 @@ export const updateEmployeeSchema = t.Object({
   role: t.Optional(employeeRoleSchema),
   location: t.Optional(t.String({ minLength: 1, maxLength: 120 })),
   avatarUrl: t.Optional(t.Nullable(t.String({ maxLength: 1000 }))),
+  brandName: t.Optional(t.Nullable(t.String({ maxLength: 150 }))),
+  brandSubtitle: t.Optional(t.Nullable(t.String({ maxLength: 150 }))),
+  brandLogoUrl: t.Optional(t.Nullable(t.String({ maxLength: 1000 }))),
   active: t.Optional(t.Boolean()),
   permissions: t.Optional(t.Array(employeePermissionSchema)),
 });
