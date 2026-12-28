@@ -38,6 +38,7 @@ export const updateRolePermissionsBodySchema = t.Object({
 export const sellerMenuItemIdSchema = t.Union([
   t.Literal('dashboard'),
   t.Literal('sales'),
+  t.Literal('invoices'),
   t.Literal('customers'),
   t.Literal('items'),
   t.Literal('units'),

@@ -7,6 +7,7 @@ export const englishFontEnum = pgEnum('english_font', ['google-sans', 'inter']);
 export const SELLER_MENU_ITEM_IDS = [
   'dashboard',
   'sales',
+  'invoices',
   'customers',
   'items',
   'units',
@@ -29,14 +30,15 @@ export interface SellerMenuItemConfig {
 export const DEFAULT_SELLER_MENU_CONFIG: SellerMenuItemConfig[] = [
   { id: 'dashboard', visible: true, order: 0, isDefault: true },
   { id: 'sales', visible: true, order: 1, isDefault: false },
-  { id: 'customers', visible: true, order: 2, isDefault: false },
-  { id: 'items', visible: true, order: 3, isDefault: false },
-  { id: 'units', visible: false, order: 4, isDefault: false },
-  { id: 'suppliers', visible: false, order: 5, isDefault: false },
-  { id: 'receiving', visible: false, order: 6, isDefault: false },
-  { id: 'reports', visible: false, order: 7, isDefault: false },
-  { id: 'employees', visible: false, order: 8, isDefault: false },
-  { id: 'auditLogs', visible: false, order: 9, isDefault: false },
+  { id: 'invoices', visible: true, order: 2, isDefault: false },
+  { id: 'customers', visible: true, order: 3, isDefault: false },
+  { id: 'items', visible: true, order: 4, isDefault: false },
+  { id: 'units', visible: false, order: 5, isDefault: false },
+  { id: 'suppliers', visible: false, order: 6, isDefault: false },
+  { id: 'receiving', visible: false, order: 7, isDefault: false },
+  { id: 'reports', visible: false, order: 8, isDefault: false },
+  { id: 'employees', visible: false, order: 9, isDefault: false },
+  { id: 'auditLogs', visible: false, order: 10, isDefault: false },
 ];
 
 export const storeSettings = pgTable('store_settings', {
