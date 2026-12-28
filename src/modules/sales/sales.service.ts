@@ -11,6 +11,9 @@ import {
   customerDebtLedger,
   customers,
   employees,
+  type HeldSale,
+  type HeldSaleLineSnapshot,
+  heldSales,
   type ItemUnit,
   items,
   itemUnits,
@@ -106,9 +109,59 @@ async function generateNextInvoiceNo(tx: Parameters<Parameters<typeof db.transac
   return `${prefix}${String(nextSeq).padStart(4, '0')}`;
 }
 
+async function generateNextHoldCode(tx: Parameters<Parameters<typeof db.transaction>[0]>[0]) {
+  const prefix = 'HOLD-';
+  const [latest] = await tx
+    .select({ holdCode: heldSales.holdCode })
+    .from(heldSales)
+    .where(ilike(heldSales.holdCode, `${prefix}%`))
+    .orderBy(desc(heldSales.holdCode))
+    .limit(1);
+
+  let nextSeq = 1;
+  if (latest?.holdCode) {
+    const parts = latest.holdCode.split('-');
+    const lastNum = Number.parseInt(parts[parts.length - 1] ?? '0', 10);
+    if (!Number.isNaN(lastNum)) {
+      nextSeq = lastNum + 1;
+    }
+  }
+
+  return `${prefix}${String(nextSeq).padStart(4, '0')}`;
+}
+
+function formatHeldSale(
+  held: HeldSale,
+  opts: {
+    customerName?: string | null;
+    customerPhone?: string | null;
+    customerDebtBalance?: number;
+    employeeName?: string | null;
+  } = {},
+) {
+  return {
+    id: held.id,
+    holdCode: held.holdCode,
+    note: held.note ?? null,
+    customerId: held.customerId,
+    customerName: opts.customerName ?? 'Walk-in Customer',
+    customerPhone: opts.customerPhone ?? null,
+    customerDebtBalance: opts.customerDebtBalance ?? 0,
+    employeeId: held.employeeId,
+    employeeName: opts.employeeName ?? null,
+    discountPercent: Number(held.discountPercent ?? 0),
+    estimatedTotal: Number(held.estimatedTotal ?? 0),
+    itemCount: held.itemCount,
+    lines: held.lines ?? [],
+    createdAt: held.createdAt,
+    updatedAt: held.updatedAt,
+  };
+}
+
 export const salesService = {
   async create(input: {
     customerId?: string | null;
+    heldSaleId?: string | null;
     employeeId: string;
     paymentMethod: SalePaymentMethod;
     discountPercent?: number;
@@ -370,6 +423,10 @@ export const salesService = {
         )
         .returning();
 
+      if (input.heldSaleId) {
+        await tx.delete(heldSales).where(eq(heldSales.id, input.heldSaleId));
+      }
+
       return formatSale(createdSale, {
         customerName,
         employeeName: employee?.name ?? null,
@@ -603,5 +660,289 @@ export const salesService = {
         lines,
       });
     });
+  },
+
+  async holdSale(input: {
+    customerId?: string | null;
+    employeeId: string;
+    note?: string | null;
+    discountPercent?: number;
+    lines: Array<{
+      itemId: string;
+      itemUnitId?: string | null;
+      quantity: number;
+      discountType?: 'percent' | 'amount';
+      discountValue?: number;
+    }>;
+  }) {
+    return db.transaction(async (tx) => {
+      let customerName = 'Walk-in Customer';
+      let customerPhone: string | null = null;
+      let customerDebtBalance = 0;
+
+      if (input.customerId) {
+        const [customer] = await tx
+          .select()
+          .from(customers)
+          .where(eq(customers.id, input.customerId))
+          .limit(1);
+        if (!customer) {
+          throw new NotFoundError('Customer not found');
+        }
+        customerName = customer.name;
+        customerPhone = customer.phoneNumber ?? null;
+        customerDebtBalance = round2(Number(customer.debtBalance ?? 0));
+      }
+
+      const [employee] = await tx
+        .select({ name: employees.name })
+        .from(employees)
+        .where(eq(employees.id, input.employeeId))
+        .limit(1);
+      if (!employee) {
+        throw new UnauthorizedError('Employee session is no longer valid. Please log in again.');
+      }
+
+      const uniqueItemIds = Array.from(new Set(input.lines.map((l) => l.itemId)));
+      const [itemRows, unitRows] = await Promise.all([
+        tx.select().from(items).where(inArray(items.id, uniqueItemIds)),
+        tx.select().from(itemUnits).where(inArray(itemUnits.itemId, uniqueItemIds)),
+      ]);
+      const itemMap = new Map(itemRows.map((i) => [i.id, i]));
+      const unitById = new Map(unitRows.map((u) => [u.id, u]));
+      const baseUnitByItemId = new Map<string, ItemUnit>();
+      for (const unit of unitRows) {
+        if (unit.isBaseUnit) {
+          baseUnitByItemId.set(unit.itemId, unit);
+        }
+      }
+
+      let subtotal = 0;
+      let itemCount = 0;
+      const snapshots: HeldSaleLineSnapshot[] = input.lines.map((line) => {
+        const item = itemMap.get(line.itemId);
+        if (!item) {
+          throw new NotFoundError(`Item not found: ${line.itemId}`);
+        }
+
+        let selectedUnit: ItemUnit | undefined;
+        if (line.itemUnitId) {
+          selectedUnit = unitById.get(line.itemUnitId);
+          if (!selectedUnit || selectedUnit.itemId !== item.id) {
+            throw new BadRequestError(
+              `Invalid packaging unit (${line.itemUnitId}) for item "${item.name}"`,
+            );
+          }
+        } else {
+          selectedUnit = baseUnitByItemId.get(item.id);
+        }
+
+        const unitName = selectedUnit?.unitName ?? item.baseUnit;
+        const conversionFactor = selectedUnit?.conversionFactor ?? 1;
+        const unitPrice = selectedUnit ? Number(selectedUnit.sellingPrice) : Number(item.sellingPrice);
+        const grossLineTotal = round2(unitPrice * line.quantity);
+        const lineDiscountType: 'percent' | 'amount' =
+          line.discountType === 'amount' ? 'amount' : 'percent';
+        const rawDiscountValue = Number.isFinite(line.discountValue)
+          ? Math.max(0, line.discountValue ?? 0)
+          : 0;
+        const lineDiscountValue =
+          lineDiscountType === 'percent'
+            ? round2(Math.min(100, rawDiscountValue))
+            : round2(Math.min(grossLineTotal, rawDiscountValue));
+        const lineDiscountAmount =
+          lineDiscountType === 'percent'
+            ? round2(grossLineTotal * (lineDiscountValue / 100))
+            : lineDiscountValue;
+        const lineTotal = round2(Math.max(0, grossLineTotal - lineDiscountAmount));
+
+        subtotal = round2(subtotal + lineTotal);
+        itemCount += line.quantity;
+
+        return {
+          itemId: item.id,
+          itemUnitId: selectedUnit?.id ?? null,
+          itemName: item.name,
+          unitName,
+          conversionFactor,
+          unitPrice,
+          quantity: line.quantity,
+          discountType: lineDiscountType,
+          discountValue: lineDiscountValue,
+        };
+      });
+
+      const discountPercent = round2(Math.min(100, Math.max(0, input.discountPercent ?? 0)));
+      const discountAmount = round2(subtotal * (discountPercent / 100));
+      const estimatedTotal = round2(Math.max(0, subtotal - discountAmount));
+      const holdCode = await generateNextHoldCode(tx);
+
+      const [created] = await tx
+        .insert(heldSales)
+        .values({
+          holdCode,
+          note: input.note?.trim() || null,
+          customerId: input.customerId ?? null,
+          employeeId: input.employeeId,
+          discountPercent: discountPercent.toFixed(2),
+          estimatedTotal: estimatedTotal.toFixed(2),
+          itemCount,
+          lines: snapshots,
+        })
+        .returning();
+
+      return formatHeldSale(created, {
+        customerName,
+        customerPhone,
+        customerDebtBalance,
+        employeeName: employee.name,
+      });
+    });
+  },
+
+  async listHeldSales() {
+    const rows = await db
+      .select({
+        held: heldSales,
+        customerName: customers.name,
+        customerPhone: customers.phoneNumber,
+        customerDebtBalance: customers.debtBalance,
+        employeeName: employees.name,
+      })
+      .from(heldSales)
+      .leftJoin(customers, eq(heldSales.customerId, customers.id))
+      .leftJoin(employees, eq(heldSales.employeeId, employees.id))
+      .orderBy(desc(heldSales.createdAt));
+
+    return rows.map((r) =>
+      formatHeldSale(r.held, {
+        customerName: r.customerName,
+        customerPhone: r.customerPhone,
+        customerDebtBalance: r.customerDebtBalance ? Number(r.customerDebtBalance) : 0,
+        employeeName: r.employeeName,
+      }),
+    );
+  },
+
+  async getHeldSaleById(id: string) {
+    const [row] = await db
+      .select({
+        held: heldSales,
+        customerName: customers.name,
+        customerPhone: customers.phoneNumber,
+        customerDebtBalance: customers.debtBalance,
+        employeeName: employees.name,
+      })
+      .from(heldSales)
+      .leftJoin(customers, eq(heldSales.customerId, customers.id))
+      .leftJoin(employees, eq(heldSales.employeeId, employees.id))
+      .where(eq(heldSales.id, id))
+      .limit(1);
+
+    if (!row) {
+      throw new NotFoundError('Paused sale not found');
+    }
+
+    const snapshots = row.held.lines ?? [];
+    const uniqueItemIds = Array.from(new Set(snapshots.map((l) => l.itemId)));
+    const [itemRows, unitRows] =
+      uniqueItemIds.length > 0
+        ? await Promise.all([
+            db.select().from(items).where(inArray(items.id, uniqueItemIds)),
+            db.select().from(itemUnits).where(inArray(itemUnits.itemId, uniqueItemIds)),
+          ])
+        : [[], []];
+
+    const itemMap = new Map(itemRows.map((i) => [i.id, i]));
+    const unitsByItemId = new Map<string, ItemUnit[]>();
+    const unitById = new Map<string, ItemUnit>();
+    for (const unit of unitRows) {
+      unitById.set(unit.id, unit);
+      const list = unitsByItemId.get(unit.itemId) ?? [];
+      list.push(unit);
+      unitsByItemId.set(unit.itemId, list);
+    }
+
+    const warnings: string[] = [];
+    const hydratedLines = snapshots
+      .map((snap) => {
+        const liveItem = itemMap.get(snap.itemId);
+        if (!liveItem) {
+          warnings.push(`"${snap.itemName}" is no longer in the catalog and was skipped.`);
+          return null;
+        }
+
+        const liveUnits = unitsByItemId.get(liveItem.id) ?? [];
+        let liveUnit: ItemUnit | undefined;
+        if (snap.itemUnitId) {
+          liveUnit = unitById.get(snap.itemUnitId);
+          if (!liveUnit || liveUnit.itemId !== liveItem.id) {
+            liveUnit = liveUnits.find((u) => u.isDefaultSale) ?? liveUnits.find((u) => u.isBaseUnit);
+            warnings.push(
+              `Packaging unit "${snap.unitName}" for "${liveItem.name}" changed; defaulted to "${liveUnit?.unitName ?? liveItem.baseUnit}".`,
+            );
+          }
+        } else {
+          liveUnit = liveUnits.find((u) => u.isBaseUnit) ?? liveUnits[0];
+        }
+
+        const livePrice = liveUnit ? Number(liveUnit.sellingPrice) : Number(liveItem.sellingPrice);
+        if (Math.abs(livePrice - snap.unitPrice) >= 0.01) {
+          warnings.push(
+            `Price updated for "${liveItem.name}" ($${snap.unitPrice.toFixed(2)} → $${livePrice.toFixed(2)}).`,
+          );
+        }
+
+        return {
+          ...snap,
+          itemUnitId: liveUnit?.id ?? null,
+          itemName: liveItem.name,
+          unitName: liveUnit?.unitName ?? liveItem.baseUnit,
+          conversionFactor: liveUnit?.conversionFactor ?? 1,
+          unitPrice: livePrice,
+          item: {
+            id: liveItem.id,
+            name: liveItem.name,
+            upc: liveItem.upc ?? '',
+            categoryFullPath: liveItem.categoryFullPath,
+            baseUnit: liveItem.baseUnit,
+            sellingPrice: Number(liveItem.sellingPrice),
+            quantity: liveItem.quantity,
+            lowStockThreshold: liveItem.lowStockThreshold,
+            imageUrl: liveItem.imageUrl ?? null,
+            units: liveUnits.map((u) => ({
+              id: u.id,
+              unitName: u.unitName,
+              conversionFactor: u.conversionFactor,
+              barcode: u.barcode ?? null,
+              costPrice: Number(u.costPrice),
+              sellingPrice: Number(u.sellingPrice),
+              isBaseUnit: u.isBaseUnit,
+              isDefaultSale: u.isDefaultSale,
+              isDefaultReceive: u.isDefaultReceive,
+            })),
+          },
+        };
+      })
+      .filter((line): line is NonNullable<typeof line> => line !== null);
+
+    return {
+      ...formatHeldSale(row.held, {
+        customerName: row.customerName,
+        customerPhone: row.customerPhone,
+        customerDebtBalance: row.customerDebtBalance ? Number(row.customerDebtBalance) : 0,
+        employeeName: row.employeeName,
+      }),
+      lines: hydratedLines,
+      warnings,
+    };
+  },
+
+  async deleteHeldSale(id: string) {
+    const [deleted] = await db.delete(heldSales).where(eq(heldSales.id, id)).returning();
+    if (!deleted) {
+      throw new NotFoundError('Paused sale not found');
+    }
+    return formatHeldSale(deleted);
   },
 };

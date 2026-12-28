@@ -10,7 +10,7 @@ import { products } from './products';
 import { receivingLines, receivings } from './receivings';
 import { refreshTokens } from './refresh-tokens';
 import { rolePermissions } from './role-permissions';
-import { customerDebtLedger, saleLines, sales } from './sales';
+import { customerDebtLedger, heldSales, saleLines, sales } from './sales';
 import { storeSettings } from './settings';
 import { supplierItemCodes } from './supplier-item-codes';
 import { suppliers } from './suppliers';
@@ -61,6 +61,7 @@ export const inventoryMovementsRelations = relations(inventoryMovements, ({ one 
 export const customersRelations = relations(customers, ({ many }) => ({
   orders: many(orders),
   sales: many(sales),
+  heldSales: many(heldSales),
   debtLedger: many(customerDebtLedger),
 }));
 
@@ -90,6 +91,7 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
 export const employeesRelations = relations(employees, ({ many }) => ({
   refreshTokens: many(refreshTokens),
   sales: many(sales),
+  heldSales: many(heldSales),
   receivings: many(receivings),
   auditLogs: many(auditLogs),
 }));
@@ -204,6 +206,17 @@ export const customerDebtLedgerRelations = relations(customerDebtLedger, ({ one 
   }),
   employee: one(employees, {
     fields: [customerDebtLedger.employeeId],
+    references: [employees.id],
+  }),
+}));
+
+export const heldSalesRelations = relations(heldSales, ({ one }) => ({
+  customer: one(customers, {
+    fields: [heldSales.customerId],
+    references: [customers.id],
+  }),
+  employee: one(employees, {
+    fields: [heldSales.employeeId],
     references: [employees.id],
   }),
 }));

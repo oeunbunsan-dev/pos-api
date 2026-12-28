@@ -1,5 +1,6 @@
 import {
   integer,
+  jsonb,
   numeric,
   pgEnum,
   pgTable,
@@ -83,6 +84,36 @@ export const saleLines = pgTable('sale_lines', {
   lineProfit: numeric('line_profit', { precision: 12, scale: 2 }).notNull(),
 });
 
+export interface HeldSaleLineSnapshot {
+  itemId: string;
+  itemUnitId?: string | null;
+  itemName: string;
+  unitName: string;
+  conversionFactor: number;
+  unitPrice: number;
+  quantity: number;
+  discountType?: 'percent' | 'amount';
+  discountValue?: number;
+}
+
+export const heldSales = pgTable('held_sales', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  holdCode: varchar('hold_code', { length: 40 }).notNull().unique(),
+  note: text('note'),
+  customerId: uuid('customer_id').references(() => customers.id, {
+    onDelete: 'set null',
+  }),
+  employeeId: uuid('employee_id')
+    .notNull()
+    .references(() => employees.id, { onDelete: 'restrict' }),
+  discountPercent: numeric('discount_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  estimatedTotal: numeric('estimated_total', { precision: 12, scale: 2 }).notNull().default('0.00'),
+  itemCount: integer('item_count').notNull().default(0),
+  lines: jsonb('lines').$type<HeldSaleLineSnapshot[]>().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type Sale = typeof sales.$inferSelect;
 export type NewSale = typeof sales.$inferInsert;
 export type SaleLine = typeof saleLines.$inferSelect;
@@ -92,3 +123,5 @@ export type SaleStatus = (typeof saleStatusEnum.enumValues)[number];
 export type DebtLedgerEntry = typeof customerDebtLedger.$inferSelect;
 export type NewDebtLedgerEntry = typeof customerDebtLedger.$inferInsert;
 export type DebtLedgerType = (typeof debtLedgerTypeEnum.enumValues)[number];
+export type HeldSale = typeof heldSales.$inferSelect;
+export type NewHeldSale = typeof heldSales.$inferInsert;

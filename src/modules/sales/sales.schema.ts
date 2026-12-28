@@ -19,6 +19,14 @@ export const createSaleSchema = t.Object({
       }),
     ),
   ),
+  heldSaleId: t.Optional(
+    t.Nullable(
+      t.String({
+        format: 'uuid',
+        description: 'Optional held sale UUID to remove atomically when checkout completes',
+      }),
+    ),
+  ),
   paymentMethod: salePaymentMethodSchema,
   discountPercent: t.Optional(
     t.Number({ minimum: 0, maximum: 100, description: 'Discount percentage (0-100)', examples: [0] }),
@@ -72,4 +80,67 @@ export const listSalesQuerySchema = t.Object({
 
 export const saleIdParamSchema = t.Object({
   id: t.String({ format: 'uuid', description: 'Sale UUID' }),
+});
+
+export const createHeldSaleSchema = t.Object({
+  customerId: t.Optional(
+    t.Nullable(
+      t.String({
+        format: 'uuid',
+        description: 'Optional customer UUID (null or omitted = Walk-in Customer)',
+      }),
+    ),
+  ),
+  note: t.Optional(
+    t.Nullable(
+      t.String({
+        maxLength: 255,
+        description: 'Optional cashier note or label (e.g. customer name or table)',
+      }),
+    ),
+  ),
+  discountPercent: t.Optional(
+    t.Number({
+      minimum: 0,
+      maximum: 100,
+      description: 'Order-level discount percentage (0-100)',
+      examples: [0],
+    }),
+  ),
+  lines: t.Array(
+    t.Object({
+      itemId: t.String({ format: 'uuid', description: 'Item UUID' }),
+      itemUnitId: t.Optional(
+        t.Nullable(
+          t.String({
+            format: 'uuid',
+            description: 'Optional packaging unit UUID (defaults to base unit if omitted)',
+          }),
+        ),
+      ),
+      quantity: t.Integer({
+        minimum: 1,
+        description: 'Quantity in the selected unit',
+        examples: [1],
+      }),
+      discountType: t.Optional(
+        t.Union([t.Literal('percent'), t.Literal('amount')], {
+          description: 'Per-line discount type',
+          examples: ['percent'],
+        }),
+      ),
+      discountValue: t.Optional(
+        t.Number({
+          minimum: 0,
+          description: 'Per-line discount value',
+          examples: [0],
+        }),
+      ),
+    }),
+    { minItems: 1, description: 'Line items to pause/hold' },
+  ),
+});
+
+export const heldSaleIdParamSchema = t.Object({
+  id: t.String({ format: 'uuid', description: 'Held sale UUID' }),
 });

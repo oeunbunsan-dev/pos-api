@@ -2,7 +2,13 @@ import { Elysia } from 'elysia';
 import { authPlugin, requireDynamicPermission } from '@/common/plugins/auth.plugin';
 import { errorResponses, jsonResponse } from '@/common/utils/openapi';
 import { auditLogsService, buildAuditContext } from '@/modules/audit-logs/audit-logs.service';
-import { createSaleSchema, listSalesQuerySchema, saleIdParamSchema } from './sales.schema';
+import {
+  createHeldSaleSchema,
+  createSaleSchema,
+  heldSaleIdParamSchema,
+  listSalesQuerySchema,
+  saleIdParamSchema,
+} from './sales.schema';
 import { salesService } from './sales.service';
 
 const sampleReceipt = {
@@ -106,6 +112,119 @@ export const salesController = new Elysia({
           }),
           401: errorResponses[401],
           403: errorResponses[403],
+        },
+      },
+    },
+  )
+  .get(
+    '/held',
+    async ({ currentUser }) => {
+      await requireDynamicPermission(currentUser, 'sales', 'view');
+      const items = await salesService.listHeldSales();
+      return { data: items };
+    },
+    {
+      detail: {
+        summary: 'List all active paused/held sales',
+        responses: {
+          200: jsonResponse('Active paused sales', { data: [] }),
+          401: errorResponses[401],
+          403: errorResponses[403],
+        },
+      },
+    },
+  )
+  .post(
+    '/held',
+    async ({ body, currentUser, request, set }) => {
+      const cashier = await requireDynamicPermission(currentUser, 'sales', 'create');
+      const held = await salesService.holdSale({
+        ...body,
+        employeeId: cashier.sub,
+      });
+      await auditLogsService.record({
+        ...buildAuditContext(request, cashier),
+        action: 'sale.pause',
+        entityType: 'held_sale',
+        entityId: held.id,
+        summary: `Paused sale ${held.holdCode} ($${held.estimatedTotal.toFixed(2)}, ${held.itemCount} items)${held.note ? ` — ${held.note}` : ''}`,
+        after: {
+          holdCode: held.holdCode,
+          customerId: held.customerId,
+          estimatedTotal: held.estimatedTotal,
+          itemCount: held.itemCount,
+          note: held.note,
+        },
+      });
+      set.status = 201;
+      return { message: 'Sale paused', data: held };
+    },
+    {
+      body: createHeldSaleSchema,
+      detail: {
+        summary: 'Pause/hold the current POS cart without deducting stock',
+        responses: {
+          201: jsonResponse('Sale paused', { message: 'Sale paused', data: {} }),
+          400: errorResponses[400],
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
+        },
+      },
+    },
+  )
+  .get(
+    '/held/:id',
+    async ({ params, currentUser }) => {
+      await requireDynamicPermission(currentUser, 'sales', 'view');
+      const held = await salesService.getHeldSaleById(params.id);
+      return { data: held };
+    },
+    {
+      params: heldSaleIdParamSchema,
+      detail: {
+        summary: 'Get a paused sale hydrated with live item prices and units for resuming',
+        responses: {
+          200: jsonResponse('Hydrated paused sale', { data: {} }),
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
+        },
+      },
+    },
+  )
+  .delete(
+    '/held/:id',
+    async ({ params, currentUser, request }) => {
+      const cashier = await requireDynamicPermission(currentUser, 'sales', 'create');
+      const deleted = await salesService.deleteHeldSale(params.id);
+      await auditLogsService.record({
+        ...buildAuditContext(request, cashier),
+        action: 'sale.discard_held',
+        entityType: 'held_sale',
+        entityId: deleted.id,
+        summary: `Discarded paused sale ${deleted.holdCode} ($${deleted.estimatedTotal.toFixed(2)})`,
+        before: {
+          holdCode: deleted.holdCode,
+          estimatedTotal: deleted.estimatedTotal,
+          itemCount: deleted.itemCount,
+          note: deleted.note,
+        },
+      });
+      return { message: 'Paused sale discarded', data: deleted };
+    },
+    {
+      params: heldSaleIdParamSchema,
+      detail: {
+        summary: 'Discard a paused sale',
+        responses: {
+          200: jsonResponse('Paused sale discarded', {
+            message: 'Paused sale discarded',
+            data: {},
+          }),
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
         },
       },
     },
