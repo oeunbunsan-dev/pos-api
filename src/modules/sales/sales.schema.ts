@@ -144,3 +144,20 @@ export const createHeldSaleSchema = t.Object({
 export const heldSaleIdParamSchema = t.Object({
   id: t.String({ format: 'uuid', description: 'Held sale UUID' }),
 });
+
+export const repaySaleSchema = t.Object({
+  amount: t.Number({
+    minimum: 0.01,
+    description: 'Repayment amount in USD',
+    examples: [10],
+  }),
+  paymentMethod: t.Optional(salePaymentMethodSchema),
+  note: t.Optional(
+    t.Nullable(
+      t.String({
+        maxLength: 255,
+        description: 'Optional repayment note',
+      }),
+    ),
+  ),
+});

@@ -7,6 +7,7 @@ import {
   createSaleSchema,
   heldSaleIdParamSchema,
   listSalesQuerySchema,
+  repaySaleSchema,
   saleIdParamSchema,
 } from './sales.schema';
 import { salesService } from './sales.service';
@@ -275,6 +276,56 @@ export const salesController = new Elysia({
           200: jsonResponse('Sale refunded', {
             message: 'Sale refunded and stock restored',
             data: { ...sampleReceipt, status: 'refunded' },
+          }),
+          400: errorResponses[400],
+          401: errorResponses[401],
+          403: errorResponses[403],
+          404: errorResponses[404],
+        },
+      },
+    },
+  )
+  .post(
+    '/:id/repay',
+    async ({ params, body, currentUser, request }) => {
+      const actor = await requireDynamicPermission(currentUser, 'sales', 'edit');
+      const before = await salesService.getById(params.id);
+      const receipt = await salesService.repay(params.id, {
+        amount: body.amount,
+        employeeId: actor.sub,
+        paymentMethod: body.paymentMethod,
+        note: body.note,
+      });
+      await auditLogsService.record({
+        ...buildAuditContext(request, actor),
+        action: 'sale.repay',
+        entityType: 'sale',
+        entityId: receipt.id,
+        summary: `Recorded debt repayment of $${body.amount.toFixed(2)} for ${receipt.invoiceNo} (remaining: $${receipt.remainingDebt.toFixed(2)})`,
+        before: {
+          paid: before.paid,
+          remainingDebt: before.remainingDebt,
+        },
+        after: {
+          paid: receipt.paid,
+          remainingDebt: receipt.remainingDebt,
+          paymentMethod: body.paymentMethod ?? receipt.paymentMethod,
+          note: body.note ?? null,
+        },
+      });
+      return { message: 'Repayment recorded', data: receipt };
+    },
+    {
+      params: saleIdParamSchema,
+      body: repaySaleSchema,
+      detail: {
+        summary: 'Record a debt repayment against an invoice',
+        description:
+          'Increases invoice paid amount, reduces remainingDebt, and updates customer debtBalance & debt ledger atomically.',
+        responses: {
+          200: jsonResponse('Repayment recorded', {
+            message: 'Repayment recorded',
+            data: sampleReceipt,
           }),
           400: errorResponses[400],
           401: errorResponses[401],

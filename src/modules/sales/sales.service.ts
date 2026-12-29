@@ -945,4 +945,103 @@ export const salesService = {
     }
     return formatHeldSale(deleted);
   },
+
+  async repay(
+    id: string,
+    input: {
+      amount: number;
+      employeeId: string;
+      paymentMethod?: SalePaymentMethod;
+      note?: string | null;
+    },
+  ) {
+    return db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(sales).where(eq(sales.id, id)).limit(1);
+      if (!existing) {
+        throw new NotFoundError('Sale not found');
+      }
+      if (existing.status === 'refunded') {
+        throw new BadRequestError('Cannot repay a refunded invoice');
+      }
+
+      const currentRemaining = round2(Number(existing.remainingDebt ?? 0));
+      if (currentRemaining <= 0) {
+        throw new BadRequestError('This invoice has no outstanding debt');
+      }
+
+      const repayAmount = round2(input.amount);
+      if (!Number.isFinite(repayAmount) || repayAmount <= 0) {
+        throw new BadRequestError('Repayment amount must be greater than 0');
+      }
+      if (repayAmount > round2(currentRemaining + 0.01)) {
+        throw new BadRequestError(
+          `Repayment amount ($${repayAmount.toFixed(2)}) exceeds remaining debt ($${currentRemaining.toFixed(2)})`,
+        );
+      }
+
+      const appliedAmount = Math.min(repayAmount, currentRemaining);
+      const nextPaid = round2(Number(existing.paid ?? 0) + appliedAmount);
+      const nextRemaining = round2(Math.max(0, currentRemaining - appliedAmount));
+      const method: SalePaymentMethod = input.paymentMethod ?? existing.paymentMethod;
+
+      const [updated] = await tx
+        .update(sales)
+        .set({
+          paid: nextPaid.toFixed(2),
+          remainingDebt: nextRemaining.toFixed(2),
+        })
+        .where(eq(sales.id, id))
+        .returning();
+
+      let customerName: string | null = null;
+      if (updated.customerId) {
+        const [customer] = await tx
+          .select({ name: customers.name, debtBalance: customers.debtBalance })
+          .from(customers)
+          .where(eq(customers.id, updated.customerId))
+          .limit(1);
+
+        if (customer) {
+          customerName = customer.name;
+          const balanceBefore = round2(Number(customer.debtBalance ?? 0));
+          const balanceAfter = round2(Math.max(0, balanceBefore - appliedAmount));
+
+          await tx
+            .update(customers)
+            .set({
+              debtBalance: balanceAfter.toFixed(2),
+              updatedAt: new Date(),
+            })
+            .where(eq(customers.id, updated.customerId));
+
+          await tx.insert(customerDebtLedger).values({
+            customerId: updated.customerId,
+            saleId: updated.id,
+            employeeId: input.employeeId,
+            type: 'repayment',
+            amount: appliedAmount.toFixed(2),
+            balanceBefore: balanceBefore.toFixed(2),
+            balanceAfter: balanceAfter.toFixed(2),
+            paymentMethod: method,
+            note: input.note?.trim() || `Repayment for invoice ${updated.invoiceNo}`,
+          });
+        }
+      }
+
+      const [lines, [emp]] = await Promise.all([
+        tx.select().from(saleLines).where(eq(saleLines.saleId, id)),
+        tx
+          .select({ name: employees.name })
+          .from(employees)
+          .where(eq(employees.id, updated.employeeId))
+          .limit(1),
+      ]);
+
+      return formatSale(updated, {
+        customerName,
+        employeeName: emp?.name ?? null,
+        lines,
+      });
+    });
+  },
 };

@@ -55,6 +55,7 @@ export const settingsController = new Elysia({
           khmerFont: before.khmerFont,
           englishFont: before.englishFont,
           khrRate: before.khrRate,
+          invoiceConfig: before.invoiceConfig,
         },
         after: {
           storeName: updated.storeName,
@@ -63,6 +64,7 @@ export const settingsController = new Elysia({
           khmerFont: updated.khmerFont,
           englishFont: updated.englishFont,
           khrRate: updated.khrRate,
+          invoiceConfig: updated.invoiceConfig,
         },
       });
       return updated;

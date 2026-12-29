@@ -41,6 +41,7 @@ export const sellerMenuItemIdSchema = t.Union([
   t.Literal('invoices'),
   t.Literal('customers'),
   t.Literal('items'),
+  t.Literal('categories'),
   t.Literal('units'),
   t.Literal('suppliers'),
   t.Literal('receiving'),

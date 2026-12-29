@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia';
 import { authPlugin, requireDynamicPermission } from '@/common/plugins/auth.plugin';
 import { errorResponses, jsonResponse } from '@/common/utils/openapi';
+import { auditLogsService, buildAuditContext } from '@/modules/audit-logs/audit-logs.service';
 import {
   categoryIdParamSchema,
   createCategorySchema,
@@ -60,9 +61,17 @@ export const categoriesController = new Elysia({
   )
   .post(
     '/',
-    async ({ body, currentUser, set }) => {
-      await requireDynamicPermission(currentUser, 'items', 'create');
+    async ({ body, currentUser, request, set }) => {
+      const actor = await requireDynamicPermission(currentUser, 'items', 'create');
       const data = await categoriesService.create(body);
+      await auditLogsService.record({
+        ...buildAuditContext(request, actor),
+        action: 'category.create',
+        entityType: 'category',
+        entityId: data.id,
+        summary: `Created category "${data.name}"`,
+        after: { name: data.name, description: data.description, isActive: data.isActive },
+      });
       set.status = 201;
       return { message: 'Category created', data };
     },
@@ -85,9 +94,19 @@ export const categoriesController = new Elysia({
   )
   .patch(
     '/:id',
-    async ({ params, body, currentUser }) => {
-      await requireDynamicPermission(currentUser, 'items', 'edit');
+    async ({ params, body, currentUser, request }) => {
+      const actor = await requireDynamicPermission(currentUser, 'items', 'edit');
+      const before = await categoriesService.getById(params.id);
       const data = await categoriesService.update(params.id, body);
+      await auditLogsService.record({
+        ...buildAuditContext(request, actor),
+        action: 'category.update',
+        entityType: 'category',
+        entityId: data.id,
+        summary: `Updated category "${data.name}"`,
+        before: { name: before.name, description: before.description, isActive: before.isActive },
+        after: { name: data.name, description: data.description, isActive: data.isActive },
+      });
       return { message: 'Category updated', data };
     },
     {
@@ -110,9 +129,17 @@ export const categoriesController = new Elysia({
   )
   .delete(
     '/:id',
-    async ({ params, currentUser }) => {
-      await requireDynamicPermission(currentUser, 'items', 'delete');
-      await categoriesService.remove(params.id);
+    async ({ params, currentUser, request }) => {
+      const actor = await requireDynamicPermission(currentUser, 'items', 'delete');
+      const deleted = await categoriesService.remove(params.id);
+      await auditLogsService.record({
+        ...buildAuditContext(request, actor),
+        action: 'category.delete',
+        entityType: 'category',
+        entityId: deleted.id,
+        summary: `Deleted category "${deleted.name}"`,
+        before: { name: deleted.name, description: deleted.description, isActive: deleted.isActive },
+      });
       return { message: 'Category deleted', data: { id: params.id } };
     },
     {

@@ -2,7 +2,9 @@ import { eq } from 'drizzle-orm';
 import { logger } from '@/common/logger/logger';
 import { db } from '@/db';
 import {
+  DEFAULT_INVOICE_CONFIG,
   type EnglishFont,
+  type InvoiceConfig,
   type KhmerFont,
   type StoreLocale,
   type StoreSettings,
@@ -64,6 +66,55 @@ async function fetchLiveUsdToKhrRate(): Promise<{ rate: number; source: string }
   return null;
 }
 
+function normalizeInvoiceConfig(raw?: Partial<InvoiceConfig> | null): InvoiceConfig {
+  const merged = { ...DEFAULT_INVOICE_CONFIG, ...(raw ?? {}) };
+  const rows =
+    typeof merged.rowsPerPage === 'number' && Number.isFinite(merged.rowsPerPage)
+      ? Math.min(25, Math.max(6, Math.round(merged.rowsPerPage)))
+      : DEFAULT_INVOICE_CONFIG.rowsPerPage;
+
+  return {
+    shopTitle: typeof merged.shopTitle === 'string' ? merged.shopTitle.trim() : DEFAULT_INVOICE_CONFIG.shopTitle,
+    shopAddress: typeof merged.shopAddress === 'string' ? merged.shopAddress.trim() : DEFAULT_INVOICE_CONFIG.shopAddress,
+    invoiceTitleKh:
+      typeof merged.invoiceTitleKh === 'string'
+        ? merged.invoiceTitleKh.trim()
+        : DEFAULT_INVOICE_CONFIG.invoiceTitleKh,
+    invoiceTitleEn:
+      typeof merged.invoiceTitleEn === 'string'
+        ? merged.invoiceTitleEn.trim()
+        : DEFAULT_INVOICE_CONFIG.invoiceTitleEn,
+    phoneLine1: typeof merged.phoneLine1 === 'string' ? merged.phoneLine1.trim() : DEFAULT_INVOICE_CONFIG.phoneLine1,
+    phoneLine2: typeof merged.phoneLine2 === 'string' ? merged.phoneLine2.trim() : DEFAULT_INVOICE_CONFIG.phoneLine2,
+    defaultSellerName:
+      typeof merged.defaultSellerName === 'string'
+        ? merged.defaultSellerName.trim()
+        : DEFAULT_INVOICE_CONFIG.defaultSellerName,
+    showBankInfo: typeof merged.showBankInfo === 'boolean' ? merged.showBankInfo : DEFAULT_INVOICE_CONFIG.showBankInfo,
+    bankLabel: typeof merged.bankLabel === 'string' ? merged.bankLabel.trim() : DEFAULT_INVOICE_CONFIG.bankLabel,
+    bankAccount: typeof merged.bankAccount === 'string' ? merged.bankAccount.trim() : DEFAULT_INVOICE_CONFIG.bankAccount,
+    bankAccountName:
+      typeof merged.bankAccountName === 'string'
+        ? merged.bankAccountName.trim()
+        : DEFAULT_INVOICE_CONFIG.bankAccountName,
+    qrImageUrl: typeof merged.qrImageUrl === 'string' ? merged.qrImageUrl.trim() : '',
+    footerNote: typeof merged.footerNote === 'string' ? merged.footerNote.trim() : '',
+    sellerSignatureLabel:
+      typeof merged.sellerSignatureLabel === 'string'
+        ? merged.sellerSignatureLabel.trim()
+        : DEFAULT_INVOICE_CONFIG.sellerSignatureLabel,
+    receiverSignatureLabel:
+      typeof merged.receiverSignatureLabel === 'string'
+        ? merged.receiverSignatureLabel.trim()
+        : DEFAULT_INVOICE_CONFIG.receiverSignatureLabel,
+    showExchangeRate:
+      typeof merged.showExchangeRate === 'boolean'
+        ? merged.showExchangeRate
+        : DEFAULT_INVOICE_CONFIG.showExchangeRate,
+    rowsPerPage: rows,
+  };
+}
+
 function formatSettings(s: StoreSettings) {
   return {
     storeName: s.storeName,
@@ -72,6 +123,7 @@ function formatSettings(s: StoreSettings) {
     khmerFont: s.khmerFont,
     englishFont: s.englishFont,
     khrRate: s.khrRate,
+    invoiceConfig: normalizeInvoiceConfig(s.invoiceConfig),
     updatedAt: s.updatedAt,
   };
 }
@@ -121,9 +173,10 @@ export const settingsService = {
     khmerFont?: KhmerFont;
     englishFont?: EnglishFont;
     khrRate?: number;
+    invoiceConfig?: Partial<InvoiceConfig>;
   }) {
     // Ensure default row exists
-    await this.get();
+    const current = await this.get();
 
     const updates: Partial<typeof storeSettings.$inferInsert> = {
       updatedAt: new Date(),
@@ -135,6 +188,12 @@ export const settingsService = {
     if (input.khmerFont !== undefined) updates.khmerFont = input.khmerFont;
     if (input.englishFont !== undefined) updates.englishFont = input.englishFont;
     if (input.khrRate !== undefined) updates.khrRate = input.khrRate;
+    if (input.invoiceConfig !== undefined) {
+      updates.invoiceConfig = normalizeInvoiceConfig({
+        ...current.invoiceConfig,
+        ...input.invoiceConfig,
+      });
+    }
 
     const [updated] = await db
       .update(storeSettings)

@@ -10,6 +10,7 @@ export const SELLER_MENU_ITEM_IDS = [
   'invoices',
   'customers',
   'items',
+  'categories',
   'units',
   'suppliers',
   'receiving',
@@ -33,13 +34,54 @@ export const DEFAULT_SELLER_MENU_CONFIG: SellerMenuItemConfig[] = [
   { id: 'invoices', visible: true, order: 2, isDefault: false },
   { id: 'customers', visible: true, order: 3, isDefault: false },
   { id: 'items', visible: true, order: 4, isDefault: false },
-  { id: 'units', visible: false, order: 5, isDefault: false },
-  { id: 'suppliers', visible: false, order: 6, isDefault: false },
-  { id: 'receiving', visible: false, order: 7, isDefault: false },
-  { id: 'reports', visible: false, order: 8, isDefault: false },
-  { id: 'employees', visible: false, order: 9, isDefault: false },
-  { id: 'auditLogs', visible: false, order: 10, isDefault: false },
+  { id: 'categories', visible: true, order: 5, isDefault: false },
+  { id: 'units', visible: false, order: 6, isDefault: false },
+  { id: 'suppliers', visible: false, order: 7, isDefault: false },
+  { id: 'receiving', visible: false, order: 8, isDefault: false },
+  { id: 'reports', visible: false, order: 9, isDefault: false },
+  { id: 'employees', visible: false, order: 10, isDefault: false },
+  { id: 'auditLogs', visible: false, order: 11, isDefault: false },
 ];
+
+export interface InvoiceConfig {
+  shopTitle: string;
+  shopAddress: string;
+  invoiceTitleKh: string;
+  invoiceTitleEn: string;
+  phoneLine1: string;
+  phoneLine2: string;
+  defaultSellerName: string;
+  showBankInfo: boolean;
+  bankLabel: string;
+  bankAccount: string;
+  bankAccountName: string;
+  qrImageUrl: string;
+  footerNote: string;
+  sellerSignatureLabel: string;
+  receiverSignatureLabel: string;
+  showExchangeRate: boolean;
+  rowsPerPage: number;
+}
+
+export const DEFAULT_INVOICE_CONFIG: InvoiceConfig = {
+  shopTitle: 'មានលក់គ្រឿងបន្លាស់ម៉ូតូ និងប្រេងម៉ាស៊ីនគ្រប់ប្រភេទ',
+  shopAddress: 'ក្នុងបុរីត្រពាំងថ្លឹង',
+  invoiceTitleKh: 'វិក្កយបត្រ',
+  invoiceTitleEn: 'INVOICE',
+  phoneLine1: '095 28 13 28 / 093 28 13 28',
+  phoneLine2: '015 28 13 28',
+  defaultSellerName: 'NAICHY',
+  showBankInfo: true,
+  bankLabel: 'ABA ($)',
+  bankAccount: '002 020 691',
+  bankAccountName: 'Naychi NY',
+  qrImageUrl: '',
+  footerNote: '',
+  sellerSignatureLabel: 'អ្នកលក់',
+  receiverSignatureLabel: 'អ្នកទទួល',
+  showExchangeRate: true,
+  rowsPerPage: 14,
+};
 
 export const storeSettings = pgTable('store_settings', {
   id: varchar('id', { length: 32 }).primaryKey().default('default'),
@@ -50,6 +92,7 @@ export const storeSettings = pgTable('store_settings', {
   englishFont: englishFontEnum('english_font').notNull().default('google-sans'),
   khrRate: integer('khr_rate').notNull().default(4100),
   sellerMenuConfig: jsonb('seller_menu_config').$type<SellerMenuItemConfig[] | null>(),
+  invoiceConfig: jsonb('invoice_config').$type<InvoiceConfig | null>(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
