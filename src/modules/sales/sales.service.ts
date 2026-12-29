@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gte, ilike, inArray, lte, or } from 'drizzle-orm';
+import { and, count, desc, eq, gt, gte, ilike, inArray, lte, or } from 'drizzle-orm';
 import { BadRequestError, NotFoundError, UnauthorizedError } from '@/common/errors/app-error';
 import {
   getStockAlertTransition,
@@ -449,6 +449,7 @@ export const salesService = {
     limit?: number;
     search?: string;
     status?: SaleStatus;
+    debtStatus?: 'in_debt' | 'paid';
     paymentMethod?: SalePaymentMethod;
     from?: string;
     to?: string;
@@ -458,6 +459,11 @@ export const salesService = {
     const conditions = [];
     if (filters.status) {
       conditions.push(eq(sales.status, filters.status));
+    }
+    if (filters.debtStatus === 'in_debt') {
+      conditions.push(gt(sales.remainingDebt, '0'));
+    } else if (filters.debtStatus === 'paid') {
+      conditions.push(lte(sales.remainingDebt, '0'));
     }
     if (filters.paymentMethod) {
       conditions.push(eq(sales.paymentMethod, filters.paymentMethod));

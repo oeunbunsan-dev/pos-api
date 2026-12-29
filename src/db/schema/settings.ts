@@ -61,6 +61,15 @@ export interface InvoiceConfig {
   receiverSignatureLabel: string;
   showExchangeRate: boolean;
   rowsPerPage: number;
+  headerTextColor: string;
+  tableHeaderBgColor: string;
+  tableHeaderTextColor: string;
+  borderColor: string;
+  priceTextColor: string;
+  discountTextColor: string;
+  totalTextColor: string;
+  paidTextColor: string;
+  debtTextColor: string;
 }
 
 export const DEFAULT_INVOICE_CONFIG: InvoiceConfig = {
@@ -81,6 +90,15 @@ export const DEFAULT_INVOICE_CONFIG: InvoiceConfig = {
   receiverSignatureLabel: 'អ្នកទទួល',
   showExchangeRate: true,
   rowsPerPage: 14,
+  headerTextColor: '#111111',
+  tableHeaderBgColor: '#ffffff',
+  tableHeaderTextColor: '#111111',
+  borderColor: '#111111',
+  priceTextColor: '#b91c1c',
+  discountTextColor: '#15803d',
+  totalTextColor: '#b91c1c',
+  paidTextColor: '#111111',
+  debtTextColor: '#dc2626',
 };
 
 export const storeSettings = pgTable('store_settings', {

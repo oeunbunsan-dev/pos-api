@@ -73,6 +73,11 @@ export const listSalesQuerySchema = t.Object({
   ),
   search: t.Optional(t.String({ maxLength: 120, description: 'Search by invoiceNo or customer name' })),
   status: t.Optional(saleStatusSchema),
+  debtStatus: t.Optional(
+    t.Union([t.Literal('in_debt'), t.Literal('paid')], {
+      description: 'Filter by remaining debt status (in_debt = remainingDebt > 0, paid = remainingDebt <= 0)',
+    }),
+  ),
   paymentMethod: t.Optional(salePaymentMethodSchema),
   from: t.Optional(t.String({ description: 'Start ISO date filter (inclusive)' })),
   to: t.Optional(t.String({ description: 'End ISO date filter (inclusive)' })),

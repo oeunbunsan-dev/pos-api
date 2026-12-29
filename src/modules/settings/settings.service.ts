@@ -66,6 +66,12 @@ async function fetchLiveUsdToKhrRate(): Promise<{ rate: number; source: string }
   return null;
 }
 
+function normalizeHexColor(value: unknown, fallback: string): string {
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())
+    ? value.trim()
+    : fallback;
+}
+
 function normalizeInvoiceConfig(raw?: Partial<InvoiceConfig> | null): InvoiceConfig {
   const merged = { ...DEFAULT_INVOICE_CONFIG, ...(raw ?? {}) };
   const rows =
@@ -112,6 +118,24 @@ function normalizeInvoiceConfig(raw?: Partial<InvoiceConfig> | null): InvoiceCon
         ? merged.showExchangeRate
         : DEFAULT_INVOICE_CONFIG.showExchangeRate,
     rowsPerPage: rows,
+    headerTextColor: normalizeHexColor(merged.headerTextColor, DEFAULT_INVOICE_CONFIG.headerTextColor),
+    tableHeaderBgColor: normalizeHexColor(
+      merged.tableHeaderBgColor,
+      DEFAULT_INVOICE_CONFIG.tableHeaderBgColor,
+    ),
+    tableHeaderTextColor: normalizeHexColor(
+      merged.tableHeaderTextColor,
+      DEFAULT_INVOICE_CONFIG.tableHeaderTextColor,
+    ),
+    borderColor: normalizeHexColor(merged.borderColor, DEFAULT_INVOICE_CONFIG.borderColor),
+    priceTextColor: normalizeHexColor(merged.priceTextColor, DEFAULT_INVOICE_CONFIG.priceTextColor),
+    discountTextColor: normalizeHexColor(
+      merged.discountTextColor,
+      DEFAULT_INVOICE_CONFIG.discountTextColor,
+    ),
+    totalTextColor: normalizeHexColor(merged.totalTextColor, DEFAULT_INVOICE_CONFIG.totalTextColor),
+    paidTextColor: normalizeHexColor(merged.paidTextColor, DEFAULT_INVOICE_CONFIG.paidTextColor),
+    debtTextColor: normalizeHexColor(merged.debtTextColor, DEFAULT_INVOICE_CONFIG.debtTextColor),
   };
 }
 
