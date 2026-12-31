@@ -10,6 +10,7 @@ import { backupController } from '@/modules/backup/backup.controller';
 import { categoriesController } from '@/modules/categories/categories.controller';
 import { customersController } from '@/modules/customers/customers.controller';
 import { dashboardController } from '@/modules/dashboard/dashboard.controller';
+import { databaseController } from '@/modules/database/database.controller';
 import { employeesController } from '@/modules/employees/employees.controller';
 import { healthController } from '@/modules/health/health.controller';
 import { inventoryController } from '@/modules/inventory/inventory.controller';
@@ -100,6 +101,7 @@ export function createApp() {
             { name: 'Uploads', description: 'Image uploads for items, avatars, and profiles' },
             { name: 'Audit Logs', description: 'Admin-only immutable POS activity and accountability trail' },
             { name: 'Backup', description: 'Developer-only full JSON database backup and restore' },
+            { name: 'Database', description: 'Developer-only live PostgreSQL schema & ER relationship introspection' },
             { name: 'Health', description: 'Service and database health checks' },
           ],
           components: {
@@ -179,6 +181,7 @@ export function createApp() {
         .use(uploadsController)
         .use(auditLogsController)
         .use(backupController)
+        .use(databaseController)
         // Legacy routes preserved for backward compatibility
         .use(productsController)
         .use(inventoryController)
