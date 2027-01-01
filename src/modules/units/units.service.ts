@@ -1,5 +1,5 @@
-import { and, asc, eq, ilike, sql } from 'drizzle-orm';
-import { NotFoundError } from '@/common/errors/app-error';
+import { and, asc, eq, ilike, ne, or, sql } from 'drizzle-orm';
+import { BadRequestError, ConflictError, NotFoundError } from '@/common/errors/app-error';
 import { db, queryClient } from '@/db';
 import { unitPresets, units, type UnitPresetEntry } from '@/db/schema';
 
@@ -168,12 +168,23 @@ async function ensureUnitsTablesAndSeed() {
 }
 
 export const unitsService = {
-  async listUnits() {
+  async listUnits(filters?: { search?: string; activeOnly?: boolean }) {
     await ensureUnitsTablesAndSeed();
-    return db
-      .select()
-      .from(units)
-      .orderBy(asc(units.defaultConversionFactor), asc(units.name));
+    const conditions = [];
+    if (filters?.activeOnly) {
+      conditions.push(eq(units.isActive, true));
+    }
+    if (filters?.search?.trim()) {
+      const pattern = `%${filters.search.trim()}%`;
+      conditions.push(or(ilike(units.name, pattern), ilike(units.shortName, pattern)));
+    }
+    const query = db.select().from(units);
+    if (conditions.length > 0) {
+      return query
+        .where(and(...conditions))
+        .orderBy(asc(units.defaultConversionFactor), asc(units.name));
+    }
+    return query.orderBy(asc(units.defaultConversionFactor), asc(units.name));
   },
 
   async createUnit(input: {
@@ -184,10 +195,24 @@ export const unitsService = {
     isActive?: boolean;
   }) {
     await ensureUnitsTablesAndSeed();
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw new BadRequestError('Unit name cannot be empty');
+    }
+
+    const [duplicate] = await db
+      .select({ id: units.id })
+      .from(units)
+      .where(ilike(units.name, trimmedName))
+      .limit(1);
+    if (duplicate) {
+      throw new ConflictError(`Unit "${trimmedName}" already exists`);
+    }
+
     const [created] = await db
       .insert(units)
       .values({
-        name: input.name.trim(),
+        name: trimmedName,
         shortName: input.shortName?.trim() || null,
         description: input.description?.trim() || null,
         defaultConversionFactor: Math.max(1, input.defaultConversionFactor ?? 1),
@@ -195,6 +220,33 @@ export const unitsService = {
       })
       .returning();
     return created;
+  },
+
+  async ensureUnitExists(name: string) {
+    await ensureUnitsTablesAndSeed();
+    const trimmedName = name.trim();
+    if (!trimmedName) return null;
+
+    const [existing] = await db
+      .select()
+      .from(units)
+      .where(ilike(units.name, trimmedName))
+      .limit(1);
+    if (existing) {
+      return existing;
+    }
+
+    const [created] = await db
+      .insert(units)
+      .values({
+        name: trimmedName,
+        shortName: trimmedName.slice(0, 32),
+        defaultConversionFactor: 1,
+        isActive: true,
+      })
+      .onConflictDoNothing()
+      .returning();
+    return created ?? null;
   },
 
   async updateUnit(
@@ -208,10 +260,26 @@ export const unitsService = {
     },
   ) {
     await ensureUnitsTablesAndSeed();
+    let trimmedName: string | undefined;
+    if (input.name !== undefined) {
+      trimmedName = input.name.trim();
+      if (!trimmedName) {
+        throw new BadRequestError('Unit name cannot be empty');
+      }
+      const [duplicate] = await db
+        .select({ id: units.id })
+        .from(units)
+        .where(and(ilike(units.name, trimmedName), ne(units.id, id)))
+        .limit(1);
+      if (duplicate) {
+        throw new ConflictError(`Unit "${trimmedName}" already exists`);
+      }
+    }
+
     const [updated] = await db
       .update(units)
       .set({
-        ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+        ...(trimmedName !== undefined ? { name: trimmedName } : {}),
         ...(input.shortName !== undefined
           ? { shortName: input.shortName?.trim() || null }
           : {}),

@@ -8,6 +8,7 @@ import {
 import { parsePagination } from '@/common/utils/response';
 import { db } from '@/db';
 import { type Item, type ItemUnit, items, itemUnits, supplierItemCodes } from '@/db/schema';
+import { unitsService } from '@/modules/units/units.service';
 
 const INVISIBLE_CHARS_RE = /[\u200B-\u200D\uFEFF]/g;
 
@@ -566,7 +567,7 @@ export const itemsService = {
     notes?: string | null;
     units?: ItemUnitInput[];
   }) {
-    return db.transaction(async (tx) => {
+    const createdResult = await db.transaction(async (tx) => {
       const normalizedUpc = input.upc?.trim() || null;
       const baseCost = input.costPrice ?? 0;
       const baseSelling = input.sellingPrice ?? 0;
@@ -600,8 +601,8 @@ export const itemsService = {
           upc: effectiveUpc,
           categoryFullPath: input.categoryFullPath.trim(),
           baseUnit: baseUnitEntry.unitName,
-          costPrice: baseUnitEntry.costPrice.toFixed(2),
-          sellingPrice: baseUnitEntry.sellingPrice.toFixed(2),
+          costPrice: baseUnitEntry.costPrice.toFixed(4),
+          sellingPrice: baseUnitEntry.sellingPrice.toFixed(4),
           quantity: input.quantity === undefined ? null : input.quantity,
           lowStockThreshold: input.lowStockThreshold ?? 5,
           imageUrl: input.imageUrl?.trim() || null,
@@ -619,8 +620,8 @@ export const itemsService = {
             unitName: u.unitName,
             conversionFactor: u.conversionFactor,
             barcode: u.barcode,
-            costPrice: u.costPrice.toFixed(2),
-            sellingPrice: u.sellingPrice.toFixed(2),
+            costPrice: u.costPrice.toFixed(4),
+            sellingPrice: u.sellingPrice.toFixed(4),
             isBaseUnit: u.isBaseUnit,
             isDefaultSale: u.isDefaultSale,
             isDefaultReceive: u.isDefaultReceive,
@@ -630,6 +631,10 @@ export const itemsService = {
 
       return formatItem(created, createdUnits);
     });
+
+    await unitsService.ensureUnitExists(createdResult.baseUnit).catch(() => {});
+
+    return createdResult;
   },
 
   async update(
@@ -702,8 +707,8 @@ export const itemsService = {
 
         updates.baseUnit = baseUnitEntry.unitName;
         updates.upc = effectiveUpc;
-        updates.costPrice = baseUnitEntry.costPrice.toFixed(2);
-        updates.sellingPrice = baseUnitEntry.sellingPrice.toFixed(2);
+        updates.costPrice = baseUnitEntry.costPrice.toFixed(4);
+        updates.sellingPrice = baseUnitEntry.sellingPrice.toFixed(4);
 
         const [updatedItem] = await tx
           .update(items)
@@ -759,8 +764,8 @@ export const itemsService = {
                 unitName: unit.unitName,
                 conversionFactor: unit.conversionFactor,
                 barcode: unit.barcode,
-                costPrice: unit.costPrice.toFixed(2),
-                sellingPrice: unit.sellingPrice.toFixed(2),
+                costPrice: unit.costPrice.toFixed(4),
+                sellingPrice: unit.sellingPrice.toFixed(4),
                 isBaseUnit: unit.isBaseUnit,
                 isDefaultSale: unit.isDefaultSale,
                 isDefaultReceive: unit.isDefaultReceive,
@@ -777,8 +782,8 @@ export const itemsService = {
                 unitName: unit.unitName,
                 conversionFactor: unit.conversionFactor,
                 barcode: unit.barcode,
-                costPrice: unit.costPrice.toFixed(2),
-                sellingPrice: unit.sellingPrice.toFixed(2),
+                costPrice: unit.costPrice.toFixed(4),
+                sellingPrice: unit.sellingPrice.toFixed(4),
                 isBaseUnit: unit.isBaseUnit,
                 isDefaultSale: unit.isDefaultSale,
                 isDefaultReceive: unit.isDefaultReceive,
@@ -820,8 +825,8 @@ export const itemsService = {
       if (input.baseUnit !== undefined) {
         updates.baseUnit = input.baseUnit.trim() || 'pcs';
       }
-      if (input.costPrice !== undefined) updates.costPrice = input.costPrice.toFixed(2);
-      if (input.sellingPrice !== undefined) updates.sellingPrice = input.sellingPrice.toFixed(2);
+      if (input.costPrice !== undefined) updates.costPrice = input.costPrice.toFixed(4);
+      if (input.sellingPrice !== undefined) updates.sellingPrice = input.sellingPrice.toFixed(4);
 
       const [updatedItem] = await tx
         .update(items)
@@ -889,6 +894,8 @@ export const itemsService = {
       });
     }
 
+    await unitsService.ensureUnitExists(updatedResult.baseUnit).catch(() => {});
+
     return updatedResult;
   },
 
@@ -940,8 +947,8 @@ export const itemsService = {
           unitName,
           conversionFactor: input.conversionFactor,
           barcode,
-          costPrice: input.costPrice.toFixed(2),
-          sellingPrice: input.sellingPrice.toFixed(2),
+          costPrice: input.costPrice.toFixed(4),
+          sellingPrice: input.sellingPrice.toFixed(4),
           isBaseUnit: false,
           isDefaultSale: Boolean(input.isDefaultSale),
           isDefaultReceive: Boolean(input.isDefaultReceive),
@@ -1002,8 +1009,8 @@ export const itemsService = {
         updates.barcode = barcode;
       }
 
-      if (input.costPrice !== undefined) updates.costPrice = input.costPrice.toFixed(2);
-      if (input.sellingPrice !== undefined) updates.sellingPrice = input.sellingPrice.toFixed(2);
+      if (input.costPrice !== undefined) updates.costPrice = input.costPrice.toFixed(4);
+      if (input.sellingPrice !== undefined) updates.sellingPrice = input.sellingPrice.toFixed(4);
 
       if (input.isDefaultSale === true) {
         await tx

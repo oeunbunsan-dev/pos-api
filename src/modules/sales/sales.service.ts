@@ -33,6 +33,10 @@ function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+function toKhr100(usdAmount: number, khrRate: number): number {
+  return Math.round((usdAmount * khrRate) / 100) * 100;
+}
+
 function formatSaleLine(line: SaleLine) {
   return {
     id: line.id,
@@ -225,6 +229,7 @@ export const salesService = {
       // Resolve unit & conversion for each line, and aggregate base quantities per itemId
       const baseQtyByItemId = new Map<string, number>();
       let subtotal = 0;
+      let subtotalKhr = 0;
 
       const computedLines = input.lines.map((line) => {
         const item = itemMap.get(line.itemId);
@@ -267,6 +272,18 @@ export const salesService = {
         const lineProfit = round2(lineTotal - unitCost * line.quantity);
         subtotal = round2(subtotal + lineTotal);
 
+        const unitPriceKhr = toKhr100(unitPrice, khrRate);
+        const grossLineKhr = Math.max(0, unitPriceKhr * line.quantity);
+        const lineDiscountKhr =
+          lineDiscountType === 'percent'
+            ? Math.min(
+                grossLineKhr,
+                Math.round((grossLineKhr * (lineDiscountValue / 100)) / 100) * 100,
+              )
+            : Math.min(grossLineKhr, toKhr100(lineDiscountValue, khrRate));
+        const lineTotalKhr = Math.max(0, grossLineKhr - lineDiscountKhr);
+        subtotalKhr += lineTotalKhr;
+
         baseQtyByItemId.set(item.id, (baseQtyByItemId.get(item.id) ?? 0) + baseQuantity);
 
         return {
@@ -301,7 +318,11 @@ export const salesService = {
       const discountPercent = round2(Math.min(100, Math.max(0, input.discountPercent ?? 0)));
       const discountAmount = round2(subtotal * (discountPercent / 100));
       const total = round2(Math.max(0, subtotal - discountAmount));
-      const totalKhr = Math.round(total * khrRate);
+      const discountAmountKhr =
+        discountPercent > 0
+          ? Math.round((subtotalKhr * (discountPercent / 100)) / 100) * 100
+          : 0;
+      const totalKhr = Math.max(0, subtotalKhr - discountAmountKhr);
       const paid = round2(Math.max(0, input.paid));
 
       // Walk-in customers must pay in full; registered customers may buy on credit or pay down old debt
@@ -410,8 +431,8 @@ export const salesService = {
             itemName: l.itemName,
             unitName: l.unitName,
             conversionFactor: l.conversionFactor,
-            unitPrice: l.unitPrice.toFixed(2),
-            unitCost: l.unitCost.toFixed(2),
+            unitPrice: l.unitPrice.toFixed(4),
+            unitCost: l.unitCost.toFixed(4),
             quantity: l.quantity,
             baseQuantity: l.baseQuantity,
             discountType: l.discountType,

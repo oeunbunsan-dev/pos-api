@@ -4,6 +4,11 @@ export const unitIdParamSchema = t.Object({
   id: t.String({ format: 'uuid' }),
 });
 
+export const listUnitsQuerySchema = t.Object({
+  search: t.Optional(t.String({ maxLength: 64 })),
+  activeOnly: t.Optional(t.Union([t.Boolean(), t.String()])),
+});
+
 export const createUnitSchema = t.Object({
   name: t.String({ minLength: 1, maxLength: 64 }),
   shortName: t.Optional(t.Nullable(t.String({ maxLength: 32 }))),

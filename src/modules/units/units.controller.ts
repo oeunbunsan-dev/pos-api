@@ -5,6 +5,7 @@ import {
   createUnitPresetSchema,
   createUnitSchema,
   listUnitPresetsQuerySchema,
+  listUnitsQuerySchema,
   unitIdParamSchema,
   updateUnitPresetSchema,
   updateUnitSchema,
@@ -41,14 +42,18 @@ export const unitsController = new Elysia({
   .use(authPlugin)
   .get(
     '/',
-    async ({ currentUser }) => {
+    async ({ currentUser, query }) => {
       await requireDynamicPermission(currentUser, 'items', 'view');
-      const data = await unitsService.listUnits();
+      const data = await unitsService.listUnits({
+        search: query.search,
+        activeOnly: query.activeOnly === true || query.activeOnly === 'true',
+      });
       return { data };
     },
     {
+      query: listUnitsQuerySchema,
       detail: {
-        summary: 'List all master units',
+        summary: 'List all master units (optionally filtered by search or active status)',
         responses: {
           200: jsonResponse('Unit list', { data: [sampleUnit] }),
           401: errorResponses[401],
